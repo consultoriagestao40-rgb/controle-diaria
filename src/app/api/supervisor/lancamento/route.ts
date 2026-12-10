@@ -27,10 +27,15 @@ export async function POST(req: Request) {
             observacao
         } = body
 
-        // Basic Validation
-        if (!data || !postoId || !diaristaId || !motivoId || !valor || !reservaId || !cargaHorariaId || !meioPagamentoSolicitadoId || !body.empresaId) {
+        // Basic Validation (valor = 0 é permitido para diárias sem custo de pagamento, ex.: apenas cobrança ao cliente)
+        const parsedValor =
+            valor !== undefined && valor !== null && String(valor).trim() !== ""
+                ? parseFloat(String(valor).replace(",", "."))
+                : NaN
+
+        if (!data || !postoId || !diaristaId || !motivoId || isNaN(parsedValor) || parsedValor < 0 || !reservaId || !cargaHorariaId || !meioPagamentoSolicitadoId || !body.empresaId) {
             return new NextResponse(
-                JSON.stringify({ error: "Todos os campos obrigatórios devem ser preenchidos, incluindo a Empresa do Grupo." }),
+                JSON.stringify({ error: "Todos os campos obrigatórios devem ser preenchidos, incluindo a Empresa do Grupo e um valor válido (R$ 0,00 ou maior)." }),
                 { status: 400, headers: { "Content-Type": "application/json" } }
             )
         }
@@ -50,7 +55,7 @@ export async function POST(req: Request) {
                 meioPagamentoSolicitadoId, // Como a diarista quer receber
                 empresaId: body.empresaId,
                 categoriaFinanceira: body.categoriaFinanceira || "03.4.2 - Diária Coberturas",
-                valor: parseFloat(valor), // Ensure float
+                valor: parsedValor, // Ensure float (aceita 0)
                 horaInicio,
                 horaFim,
                 observacao,

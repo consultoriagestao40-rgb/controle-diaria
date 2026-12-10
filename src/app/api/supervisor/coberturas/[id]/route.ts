@@ -76,6 +76,18 @@ export async function PUT(
             )
         }
 
+        const parsedValor =
+            valor !== undefined && valor !== null && String(valor).trim() !== ""
+                ? parseFloat(String(valor).replace(",", "."))
+                : NaN
+
+        if (isNaN(parsedValor) || parsedValor < 0) {
+            return new NextResponse(
+                JSON.stringify({ error: "Informe um valor válido (R$ 0,00 ou maior)." }),
+                { status: 400, headers: { "Content-Type": "application/json" } }
+            )
+        }
+
         // Update and Reset Status to PENDENTE
         const updated = await prisma.$transaction([
             prisma.cobertura.update({
@@ -90,7 +102,7 @@ export async function PUT(
                     meioPagamentoSolicitadoId,
                     empresaId: targetEmpresaId,
                     categoriaFinanceira: body.categoriaFinanceira || existing.categoriaFinanceira || "03.4.2 - Diária Coberturas",
-                    valor: parseFloat(valor),
+                    valor: parsedValor,
                     observacao,
                     status: 'PENDENTE', // Resubmitting triggers Pending status
                     respostaAjuste: 'Ajuste realizado pelo supervisor', // Could be another field

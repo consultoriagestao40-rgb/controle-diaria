@@ -259,7 +259,7 @@ export default function ApproverDashboard() {
         setProcessing(true)
         try {
             const payload: any = { id, acao, justificativa: justif }
-            if (novoValor !== undefined && !isNaN(novoValor) && novoValor > 0) {
+            if (novoValor !== undefined && !isNaN(novoValor) && novoValor >= 0) {
                 payload.novoValor = novoValor
             }
             const res = await fetch("/api/approver/items", {
@@ -272,7 +272,7 @@ export default function ApproverDashboard() {
                 throw new Error(errText || "Erro ao processar ação")
             }
 
-            if (novoValor && selectedItem && Math.abs(novoValor - Number(selectedItem.valor)) > 0.009) {
+            if (novoValor !== undefined && selectedItem && Math.abs(novoValor - Number(selectedItem.valor)) > 0.009) {
                 toast.success(`Aprovado com valor ajustado para ${formatCurrency(novoValor)}!`)
             } else {
                 toast.success(`Sucesso: ${acao}`)
@@ -289,8 +289,8 @@ export default function ApproverDashboard() {
     const handleSaveDetailValor = async () => {
         if (!detailItem) return
         const valNum = Number(editValor)
-        if (isNaN(valNum) || valNum <= 0) {
-            toast.error("Informe um valor numérico válido maior que zero")
+        if (editValor === "" || isNaN(valNum) || valNum < 0) {
+            toast.error("Informe um valor numérico válido (R$ 0,00 ou maior)")
             return
         }
 
@@ -1027,7 +1027,7 @@ export default function ApproverDashboard() {
                             disabled={
                                 processing || 
                                 !justificativa.trim() || 
-                                (!batchItemsToApprove && (actionType === 'APROVAR' || (actionType === 'AJUSTE' && ajusteAprovacaoMode === 'DIRETO')) && (isNaN(Number(editValor)) || Number(editValor) <= 0))
+                                (!batchItemsToApprove && (actionType === 'APROVAR' || (actionType === 'AJUSTE' && ajusteAprovacaoMode === 'DIRETO')) && (editValor === "" || isNaN(Number(editValor)) || Number(editValor) < 0))
                             }
                             className={cn(
                                 "w-full sm:w-auto cursor-pointer font-bold",

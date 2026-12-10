@@ -487,7 +487,19 @@ export async function POST(req: NextRequest) {
                             ? await createPayableFromCobertura(pendingCaIds[0])
                             : await createPayableFromGroupedCoberturas(pendingCaIds)
 
-                    if (caResult?.success && caResult?.payableId) {
+                    if (caResult?.skipped) {
+                        for (const cobId of pendingCaIds) {
+                            await prisma.historicoWorkflow.create({
+                                data: {
+                                    coberturaId: cobId,
+                                    deStatus: "APROVADO",
+                                    paraStatus: "APROVADO",
+                                    usuarioId: actorUserId,
+                                    observacao: `[Sem Custo] Diária R$ 0,00 aprovada via Agente sem lançamento no Contas a Pagar do Conta Azul.`
+                                }
+                            })
+                        }
+                    } else if (caResult?.success && caResult?.payableId) {
                         for (const cobId of pendingCaIds) {
                             await prisma.historicoWorkflow.create({
                                 data: {

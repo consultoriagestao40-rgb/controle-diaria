@@ -157,7 +157,19 @@ export async function POST(req: Request) {
                         caResult = await createPayableFromGroupedCoberturas(cobIds)
                     }
 
-                    if (caResult?.success && caResult?.payableId) {
+                    if (caResult?.skipped) {
+                        for (const cobId of cobIds) {
+                            await prisma.historicoWorkflow.create({
+                                data: {
+                                    coberturaId: cobId,
+                                    deStatus: 'APROVADO',
+                                    paraStatus: 'APROVADO',
+                                    usuarioId: user.id,
+                                    observacao: `[Sem Custo] Diária R$ 0,00 aprovada em lote sem lançamento no Contas a Pagar do Conta Azul.`
+                                }
+                            })
+                        }
+                    } else if (caResult?.success && caResult?.payableId) {
                         totalPayablesCreated++
                         // Cria registro no histórico para cada item do lote
                         for (const cobId of cobIds) {

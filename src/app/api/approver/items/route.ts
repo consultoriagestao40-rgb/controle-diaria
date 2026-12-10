@@ -124,7 +124,7 @@ export async function POST(req: Request) {
 
         if (novoValor !== undefined && novoValor !== null && novoValor !== "") {
             const parsedNovoValor = Number(novoValor)
-            if (!isNaN(parsedNovoValor) && parsedNovoValor > 0 && Math.abs(parsedNovoValor - valorAnterior) > 0.009) {
+            if (!isNaN(parsedNovoValor) && parsedNovoValor >= 0 && Math.abs(parsedNovoValor - valorAnterior) > 0.009) {
                 valorAlterado = true
                 valorAprovadoFinal = parsedNovoValor
                 dataUpdate.valor = parsedNovoValor
@@ -241,7 +241,17 @@ export async function POST(req: Request) {
             try {
                 const { createPayableFromCobertura } = await import("@/lib/contaazul")
                 const caResult = await createPayableFromCobertura(id)
-                if (caResult.success) {
+                if (caResult.skipped) {
+                    await prisma.historicoWorkflow.create({
+                        data: {
+                            coberturaId: id,
+                            deStatus: 'APROVADO',
+                            paraStatus: 'APROVADO',
+                            usuarioId: user.id,
+                            observacao: `[Sem Custo] Diária R$ 0,00 aprovada sem lançamento no Contas a Pagar do Conta Azul.`
+                        }
+                    })
+                } else if (caResult.success) {
                     await prisma.historicoWorkflow.create({
                         data: {
                             coberturaId: id,
@@ -298,8 +308,8 @@ export async function PATCH(req: Request) {
         }
 
         const novoValorNum = Number(valor)
-        if (isNaN(novoValorNum) || novoValorNum <= 0) {
-            return new NextResponse("Valor inválido. Deve ser maior que zero.", { status: 400 })
+        if (isNaN(novoValorNum) || novoValorNum < 0) {
+            return new NextResponse("Valor inválido. Não pode ser negativo.", { status: 400 })
         }
 
         const cobertura = await prisma.cobertura.findUnique({ where: { id } })

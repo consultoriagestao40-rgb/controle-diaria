@@ -23,6 +23,7 @@ export interface ContaAzulContact {
 
 export interface ContaAzulPayableResult {
     success: boolean
+    skipped?: boolean
     payableId?: string
     status?: string
     receiptUrl?: string
@@ -580,6 +581,22 @@ export async function createPayableFromCobertura(coberturaId: string): Promise<C
             return { success: false, error: "Cobertura não encontrada." }
         }
 
+        // Diárias sem custo (R$ 0,00 — ex.: apenas para faturamento/cobrança do cliente) não geram Contas a Pagar
+        if (Number(cobertura.valor) <= 0) {
+            await prisma.cobertura.update({
+                where: { id: coberturaId },
+                data: {
+                    contaAzulStatus: "SEM_CUSTO",
+                    contaAzulSyncedAt: new Date()
+                }
+            })
+            return {
+                success: true,
+                skipped: true,
+                status: "SEM_CUSTO"
+            }
+        }
+
         // Se não tiver empresa vinculada, busca a primeira empresa ativa
         let empresaId: string | null = cobertura.empresaId
         if (!empresaId) {
@@ -779,8 +796,35 @@ export async function createPayableFromGroupedCoberturas(coberturaIds: string[])
             return { success: false, error: "Coberturas não encontradas." }
         }
 
-        const primary = coberturas[0]
+        // Separa diárias sem custo (R$ 0,00) das diárias com valor a pagar (> 0)
+        const zeroCostIds = coberturas.filter((c) => Number(c.valor) <= 0).map((c) => c.id)
+        const payableCoberturas = coberturas.filter((c) => Number(c.valor) > 0)
+
+        if (zeroCostIds.length > 0) {
+            await prisma.cobertura.updateMany({
+                where: { id: { in: zeroCostIds } },
+                data: {
+                    contaAzulStatus: "SEM_CUSTO",
+                    contaAzulSyncedAt: new Date()
+                }
+            })
+        }
+
+        if (payableCoberturas.length === 0) {
+            return {
+                success: true,
+                skipped: true,
+                status: "SEM_CUSTO"
+            }
+        }
+
+        if (payableCoberturas.length === 1) {
+            return createPayableFromCobertura(payableCoberturas[0].id)
+        }
+
+        const primary = payableCoberturas[0]
         const diarista = primary.diarista
+        const payableIds = payableCoberturas.map((c) => c.id)
 
         // 1. Resolve empresa
         let empresaId: string | null = primary.empresaId
@@ -816,15 +860,15 @@ export async function createPayableFromGroupedCoberturas(coberturaIds: string[])
 
         const cleanPix = diarista.chavePix?.trim()
         const pixInfo = cleanPix ? ` - PIX: ${cleanPix}` : ""
-        const valorTotal = coberturas.reduce((acc, c) => acc + Number(c.valor), 0)
+        const valorTotal = payableCoberturas.reduce((acc, c) => acc + Number(c.valor), 0)
 
         // Datas de referência
-        const datesFormatted = coberturas.map(c => format(new Date(c.data), "dd/MM")).join(", ")
-        const dataCompetencia = format(new Date(coberturas[coberturas.length - 1].data), "yyyy-MM-dd")
-        const calculatedVencimento = calculateDiariaVencimento(coberturas[coberturas.length - 1].dataVencimento || coberturas[coberturas.length - 1].data)
+        const datesFormatted = payableCoberturas.map(c => format(new Date(c.data), "dd/MM")).join(", ")
+        const dataCompetencia = format(new Date(payableCoberturas[payableCoberturas.length - 1].data), "yyyy-MM-dd")
+        const calculatedVencimento = calculateDiariaVencimento(payableCoberturas[payableCoberturas.length - 1].dataVencimento || payableCoberturas[payableCoberturas.length - 1].data)
         const dataVencimento = format(calculatedVencimento, "yyyy-MM-dd")
 
-        const descricao = `Diárias Lote (${coberturas.length}x): ${diarista.nome}${pixInfo} (Ref: ${datesFormatted})`
+        const descricao = `Diárias Lote (${payableCoberturas.length}x): ${diarista.nome}${pixInfo} (Ref: ${datesFormatted})`
 
         // 3. Resolução de Categorias Financeiras e Centros de Custo para cada Cobertura (Rateio)
         const categories = await getContaAzulCategories(empresaId)
@@ -837,7 +881,7 @@ export async function createPayableFromGroupedCoberturas(coberturaIds: string[])
         const categoryMap = new Map<string, { totalValor: number; costCenters: Map<string, number> }>()
         const plantoesDetalhados: string[] = []
 
-        for (const cob of coberturas) {
+        for (const cob of payableCoberturas) {
             const cobVal = Number(cob.valor)
             const catFin = (cob.categoriaFinanceira || "").toLowerCase()
             let catId: string | null = null
@@ -905,7 +949,7 @@ export async function createPayableFromGroupedCoberturas(coberturaIds: string[])
             return { success: false, error: contactResult.error || "Contato/Fornecedor não localizado ou cadastrado no Conta Azul." }
         }
 
-        const observacao = `Beneficiário: ${diarista.nome} | CPF: ${diarista.cpf || "N/I"} | CHAVE PIX: ${cleanPix || "NÃO INFORMADA"} | Lote: ${coberturas.length} plantões (Total: R$ ${valorTotal.toFixed(2)}) | Detalhes: ${plantoesDetalhados.join(" | ")}`
+        const observacao = `Beneficiário: ${diarista.nome} | CPF: ${diarista.cpf || "N/I"} | CHAVE PIX: ${cleanPix || "NÃO INFORMADA"} | Lote: ${payableCoberturas.length} plantões (Total: R$ ${valorTotal.toFixed(2)}) | Detalhes: ${plantoesDetalhados.join(" | ")}`
 
         const payload: any = {
             data_competencia: dataCompetencia,
@@ -954,9 +998,9 @@ export async function createPayableFromGroupedCoberturas(coberturaIds: string[])
             }
         }
 
-        // 5. Atualiza TODAS as Coberturas do lote com o mesmo ID do Conta Azul
+        // 5. Atualiza TODAS as Coberturas pagáveis do lote com o mesmo ID do Conta Azul
         await prisma.cobertura.updateMany({
-            where: { id: { in: coberturaIds } },
+            where: { id: { in: payableIds } },
             data: {
                 empresaId,
                 contaAzulPayableId: finalPayableId,
